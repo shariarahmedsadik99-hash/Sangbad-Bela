@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% block content %}
+<main class="article">
+  <div class="container">
+    <div class="two-col">
+      <article>
+        <div class="crumb">
+          <a href="/">হোম</a> /
+          <a href="/category/{{ n.cat_slug }}">{{ n.cat_name }}</a> /
+          <span>{{ n.title[:40] }}…</span>
+        </div>
+        <span class="cat-tag" style="background:var(--red);color:#fff;font-size:12px;font-weight:700;padding:4px 10px;border-radius:4px;display:inline-block;margin-bottom:10px">{{ n.cat_name }}</span>
+        <h1>{{ n.title }}</h1>
+        <p style="font-size:19px;color:var(--muted);margin:0 0 16px">{{ n.summary }}</p>
+        <img class="lead-img" src="{{ upload_url(n.image) }}" alt="{{ n.title }}">
+        <div class="byline">
+          <span>✍ <strong>{{ n.author or SITE.default_author }}</strong></span>
+          <span>📅 {{ bn_date(n.publish_date) }}</span>
+          <span>🕐 {{ bn_time(n.publish_time) }}</span>
+          <span>👁 পঠিত <strong>{{ '{:,}'.format(n.views) }}</strong></span>
+        </div>
+        <div class="body">
+          {{ n.body|safe }}
+        </div>
+        <div class="share">
+          <span>শেয়ার করুন:</span>
+          <a class="fb" data-share="fb" href="#" aria-label="Facebook"><svg viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7H7.9V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.5h-1.2c-1.2 0-1.6.8-1.6 1.6V12h2.7l-.4 2.9h-2.3v7A10 10 0 0 0 22 12z"/></svg></a>
+          <a class="tw" data-share="tw" href="#" aria-label="Twitter"><svg viewBox="0 0 24 24"><path d="M18.2 2H21l-6.6 7.6L22 22h-6.2l-4.9-6.4L5.3 22H2.5l7.1-8.1L2 2h6.3l4.4 5.8L18.2 2z"/></svg></a>
+          <a class="wa" data-share="wa" href="#" aria-label="WhatsApp"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8.5 15.3L2 22l4.8-1.3A10 10 0 1 0 12 2zm0 18a8 8 0 0 1-4.1-1.1l-.3-.2-2.9.8.8-2.8-.2-.3A8 8 0 1 1 12 20zm4.4-6c-.2-.1-1.4-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.5 6.5 0 0 1-3.2-2.8c-.2-.4.2-.4.6-1.2.1-.1 0-.3 0-.4l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.9 11.9 0 0 0 4.6 4c2.1.9 2.1.6 2.5.6a2.6 2.6 0 0 0 1.7-1.2 2.1 2.1 0 0 0 .1-1.2c0-.1-.2-.2-.4-.3z"/></svg></a>
+          <a class="lk" data-share="lk" href="#" aria-label="LinkedIn"><svg viewBox="0 0 24 24"><path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8.3 18.3V9.9H5.6v8.4zM7 8.7a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zm11.3 9.6v-4.6c0-2.5-1.3-3.6-3.1-3.6a2.7 2.7 0 0 0-2.4 1.3v-1.1H10v8.4h2.7v-4.5c0-1.2.6-1.8 1.4-1.8s1.4.5 1.4 1.8v4.5z"/></svg></a>
+          <a class="cp" data-share="cp" href="#" aria-label="Copy link"><svg viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg></a>
+        </div>
+      </article>
+      <aside>
+        <div class="section-head"><h2>সম্পর্কিত <span class="en">RELATED</span></h2></div>
+        <div style="display:flex;flex-direction:column;gap:14px;margin-bottom:30px">
+          {% if not related %}<p style="color:var(--muted)">এই বিভাগে আর কোনো খবর নেই।</p>{% endif %}
+          {% for r in related %}
+          <a class="side-card" href="/news/{{ r.slug }}">
+            <img class="thumb" src="{{ upload_url(r.image) }}" alt="{{ r.title }}" loading="lazy">
+            <div class="info"><h3>{{ r.title }}</h3><div class="meta">{{ bn_date(r.publish_date) }}</div></div>
+          </a>
+          {% endfor %}
+        </div>
+        <div class="section-head"><h2>জনপ্রিয় <span class="en">POPULAR</span></h2></div>
+        <div class="popular-list">
+          {% for p in popular %}
+          <a class="item" href="/news/{{ p.slug }}">
+            <span class="rank">{{ loop.index }}</span>
+            <img class="thumb" src="{{ upload_url(p.image) }}" alt="{{ p.title }}" loading="lazy">
+            <div class="info"><h4>{{ p.title }}</h4>
+              <div class="meta"><span class="views">👁 {{ '{:,}'.format(p.views) }}</span></div></div>
+          </a>
+          {% endfor %}
+        </div>
+      </aside>
+    </div>
+  </div>
+</main>
+{% endblock %}

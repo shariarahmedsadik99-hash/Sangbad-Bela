@@ -1,0 +1,154 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="hero">
+  <div class="container">
+    <div class="hero-grid">
+      {% if lead %}
+      <a class="lead-card" href="/news/{{ lead.slug }}">
+        <img src="{{ upload_url(lead.image) }}" alt="{{ lead.title }}">
+        <span class="grad"></span>
+        <div class="body">
+          <span class="cat-tag">{{ lead.cat_name }}</span>
+          <h1>{{ lead.title }}</h1>
+          <p class="summary">{{ lead.summary }}</p>
+          <div class="meta">
+            <span>📅 {{ bn_date(lead.publish_date) }}</span>
+            <span>🕐 {{ bn_time(lead.publish_time) }}</span>
+            {% if lead.author %}<span>✍ {{ lead.author }}</span>{% endif %}
+          </div>
+        </div>
+      </a>
+      {% endif %}
+      <div class="hero-side">
+        {% for s in sides %}
+        <a class="side-card" href="/news/{{ s.slug }}">
+          <img class="thumb" src="{{ upload_url(s.image) }}" alt="{{ s.title }}" loading="lazy">
+          <div class="info">
+            <h3>{{ s.title }}</h3>
+            <div class="meta">{{ bn_date(s.publish_date) }}</div>
+          </div>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="section-head">
+      <h2>সর্বশেষ <span class="en">LATEST</span></h2>
+      <a class="view-all" href="/category/sorboshesh">সব দেখুন</a>
+    </div>
+    <div class="news-grid">
+      {% for n in latest %}
+      <article class="news-card">
+        <a class="img-wrap" href="/news/{{ n.slug }}">
+          <span class="cat-tag">{{ n.cat_name }}</span>
+          <img src="{{ upload_url(n.image) }}" alt="{{ n.title }}" loading="lazy">
+        </a>
+        <div class="body">
+          <h3><a href="/news/{{ n.slug }}">{{ n.title }}</a></h3>
+          <p class="summary">{{ n.summary }}</p>
+          <div class="meta">
+            <svg viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14zM5 8V6h14v2z"/></svg>
+            {{ bn_date(n.publish_date) }}{% if n.author %} · {{ n.author }}{% endif %}
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+{% for b in blocks %}
+<section class="section" style="background:var(--bg-soft)">
+  <div class="container">
+    <div class="section-head">
+      <h2>{{ b.cat.name }} <span class="en">{{ b.cat.slug|upper }}</span></h2>
+      <a class="view-all" href="/category/{{ b.cat.slug }}">সব দেখুন</a>
+    </div>
+    <div class="cat-block">
+      <div class="main-col">
+        <a class="cat-feature" href="/news/{{ b.cf.slug }}">
+          <img src="{{ upload_url(b.cf.image) }}" alt="{{ b.cf.title }}" loading="lazy">
+          <span class="grad"></span>
+          <div class="body">
+            <span class="cat-tag">{{ b.cat.name }}</span>
+            <h3>{{ b.cf.title }}</h3>
+            <div class="meta">{{ bn_date(b.cf.publish_date) }} · {{ bn_time(b.cf.publish_time) }}</div>
+          </div>
+        </a>
+        <div class="cat-list">
+          {% for r in b.rest %}
+          <a class="item" href="/news/{{ r.slug }}">
+            <span class="n">{{ loop.index + 1 }}</span>
+            <div>
+              <h4>{{ r.title }}</h4>
+              <div class="meta">{{ bn_date(r.publish_date) }}</div>
+            </div>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="cat-side">
+        {% for n in b.extra %}
+        <article class="news-card">
+          <a class="img-wrap" href="/news/{{ n.slug }}">
+            <span class="cat-tag">{{ n.cat_name }}</span>
+            <img src="{{ upload_url(n.image) }}" alt="{{ n.title }}" loading="lazy">
+          </a>
+          <div class="body">
+            <h3><a href="/news/{{ n.slug }}">{{ n.title }}</a></h3>
+            <div class="meta">{{ bn_date(n.publish_date) }}</div>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endfor %}
+
+<section class="section">
+  <div class="container">
+    <div class="two-col">
+      <div>
+        <div class="section-head"><h2>আরও খবর <span class="en">MORE</span></h2></div>
+        <div class="news-grid">
+          {% for n in latest[:6] %}
+          <article class="news-card">
+            <a class="img-wrap" href="/news/{{ n.slug }}">
+              <span class="cat-tag">{{ n.cat_name }}</span>
+              <img src="{{ upload_url(n.image) }}" alt="{{ n.title }}" loading="lazy">
+            </a>
+            <div class="body">
+              <h3><a href="/news/{{ n.slug }}">{{ n.title }}</a></h3>
+              <div class="meta">{{ bn_date(n.publish_date) }}</div>
+            </div>
+          </article>
+          {% endfor %}
+        </div>
+      </div>
+      <aside>
+        <div class="section-head"><h2>জনপ্রিয় <span class="en">POPULAR</span></h2></div>
+        <div class="popular-list">
+          {% for p in popular %}
+          <a class="item" href="/news/{{ p.slug }}">
+            <span class="rank">{{ loop.index }}</span>
+            <img class="thumb" src="{{ upload_url(p.image) }}" alt="{{ p.title }}" loading="lazy">
+            <div class="info">
+              <h4>{{ p.title }}</h4>
+              <div class="meta">
+                <span>{{ bn_date(p.publish_date) }}</span>
+                <span class="views">👁 {{ '{:,}'.format(p.views) }}</span>
+              </div>
+            </div>
+          </a>
+          {% endfor %}
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+{% endblock %}

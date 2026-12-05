@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="container" style="padding-top:24px">
+  <div class="cat-head">
+    <h1>{{ cat.name }}</h1>
+    <p>{{ cat.name }} বিভাগের সর্বশেষ খবর ও প্রতিবেদন</p>
+  </div>
+  {% if not rows %}
+  <div class="empty">
+    <svg viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14z"/></svg>
+    <h2>এই বিভাগে এখনও কোনো খবর নেই</h2>
+    <p>অচিরেই নতুন খবর প্রকাশিত হবে।</p>
+  </div>
+  {% else %}
+  <div class="news-grid">
+    {% for n in rows %}
+    <article class="news-card">
+      <a class="img-wrap" href="/news/{{ n.slug }}">
+        <span class="cat-tag">{{ n.cat_name }}</span>
+        <img src="{{ upload_url(n.image) }}" alt="{{ n.title }}" loading="lazy">
+      </a>
+      <div class="body">
+        <h3><a href="/news/{{ n.slug }}">{{ n.title }}</a></h3>
+        <p class="summary">{{ n.summary }}</p>
+        <div class="meta">
+          <svg viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14zM5 8V6h14v2z"/></svg>
+          {{ bn_date(n.publish_date) }}{% if n.author %} · {{ n.author }}{% endif %}
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% if total_pages > 1 %}
+  <nav class="pagination">
+    {% if page_no > 1 %}<a href="/category/{{ cat.slug }}?p={{ page_no-1 }}">← পূর্ববর্তী</a>{% endif %}
+    {% for i in range(1, total_pages+1) %}
+      {% if i == page_no %}<span class="current">{{ i }}</span>
+      {% else %}<a href="/category/{{ cat.slug }}?p={{ i }}">{{ i }}</a>{% endif %}
+    {% endfor %}
+    {% if page_no < total_pages %}<a href="/category/{{ cat.slug }}?p={{ page_no+1 }}">পরবর্তী →</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

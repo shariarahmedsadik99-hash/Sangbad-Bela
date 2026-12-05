@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="container" style="padding:30px 0 50px;max-width:820px">
+  <h1 style="font-size:32px;font-weight:700;margin:0 0 20px;border-bottom:3px solid var(--red);padding-bottom:10px;display:inline-block">{{ h }}</h1>
+  <div class="body" style="font-size:18px;line-height:1.85;color:var(--ink-2)">
+    {{ body|safe }}
+  </div>
+</section>
+{% endblock %}

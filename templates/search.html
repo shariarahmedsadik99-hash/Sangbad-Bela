@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="search-page">
+  <div class="container">
+    <div class="section-head"><h2>অনুসন্ধান <span class="en">SEARCH</span></h2></div>
+    <form class="search-bar" action="/search" method="get">
+      <input type="search" name="q" value="{{ q }}" placeholder="শিরোনাম, কীওয়ার্ড বা বিভাগ লিখুন..." autofocus>
+      <button type="submit">খুঁজুন</button>
+    </form>
+    {% if q %}
+    <p class="result-meta">«<strong>{{ q }}</strong>» এর জন্য <strong>{{ results|length }}</strong>টি ফলাফল পাওয়া গেছে।</p>
+    {% if results %}
+    <div class="news-grid">
+      {% for n in results %}
+      <article class="news-card">
+        <a class="img-wrap" href="/news/{{ n.slug }}">
+          <span class="cat-tag">{{ n.cat_name }}</span>
+          <img src="{{ upload_url(n.image) }}" alt="{{ n.title }}" loading="lazy">
+        </a>
+        <div class="body">
+          <h3><a href="/news/{{ n.slug }}">{{ n.title }}</a></h3>
+          <p class="summary">{{ n.summary }}</p>
+          <div class="meta">{{ bn_date(n.publish_date) }}</div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty">
+      <svg viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3a6.5 6.5 0 1 0-.7.7l.3.3v.8l5 5 1.5-1.5-5-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+      <h2>কোনো ফলাফল পাওয়া যায়নি</h2>
+      <p>ভিন্ন কীওয়ার্ড দিয়ে আবার চেষ্টা করুন।</p>
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty"><p>অনুসন্ধানের জন্য উপরে কিছু লিখুন।</p></div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
