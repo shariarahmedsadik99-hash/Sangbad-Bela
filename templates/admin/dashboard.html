@@ -1,0 +1,91 @@
+{% extends 'admin/base.html' %}
+{% block content %}
+<div class="stat-grid">
+  <div class="stat">
+    <div class="ico"><svg viewBox="0 0 24 24"><path d="M19 4H5a2 2 0 0 0-2 2v14l4-2 4 2 4-2 4 2V6a2 2 0 0 0-2-2z"/></svg></div>
+    <div class="label">প্রকাশিত খবর</div>
+    <div class="value">{{ stats.published }}</div>
+    <div class="delta">+{{ stats.breaking }} ব্রেকিং</div>
+  </div>
+  <div class="stat">
+    <div class="ico"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm-1 7V3.5L18.5 9z"/></svg></div>
+    <div class="label">ড্রাফট খবর</div>
+    <div class="value">{{ stats.drafts }}</div>
+    <div class="delta">খসড়ায় সংরক্ষিত</div>
+  </div>
+  <div class="stat">
+    <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></div>
+    <div class="label">মোট বিভাগ</div>
+    <div class="value">{{ stats.cats }}</div>
+    <div class="delta">{{ stats.featured }} ফিচার্ড</div>
+  </div>
+  <div class="stat">
+    <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.7 7.6 1 12c1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5C21.3 7.6 17 4.5 12 4.5zM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></div>
+    <div class="label">মোট ভিউ</div>
+    <div class="value">{{ '{:,}'.format(stats.views) }}</div>
+    <div class="delta">সর্বমোট পঠিত</div>
+  </div>
+</div>
+
+<div class="form-grid" style="margin-bottom:22px">
+  <div class="card">
+    <div class="card-head"><h3>গত ৭ দিনের প্রকাশনা</h3></div>
+    <div class="card-body"><div class="chart-box"><canvas id="trendChart"></canvas></div></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>বিভাগভিত্তিক খবর</h3></div>
+    <div class="card-body"><div class="chart-box"><canvas id="catChart"></canvas></div></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>সাম্প্রতিক কার্যকলাপ</h3>
+    <a class="btn btn-outline btn-sm" href="/admin/news">সব খবর দেখুন</a>
+  </div>
+  <div class="card-body" style="padding:0">
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>ছবি</th><th>শিরোনাম</th><th>বিভাগ</th><th>তারিখ</th><th>অবস্থা</th></tr></thead>
+        <tbody>
+          {% if not recent %}
+          <tr><td colspan="5" style="text-align:center;color:var(--muted);padding:30px">এখনও কোনো খবর নেই। <a href="/admin/news-edit" style="color:var(--red);font-weight:600">প্রথম খবর যোগ করুন →</a></td></tr>
+          {% endif %}
+          {% for n in recent %}
+          <tr>
+            <td><img class="thumb" src="{{ upload_url(n.image) }}" alt=""></td>
+            <td class="title-cell">
+              <a href="/admin/news-edit/{{ n.id }}">{{ n.title }}</a>
+              <div style="font-size:12px;color:var(--muted);margin-top:2px">
+                {% if n.is_breaking %}<span class="badge breaking">ব্রেকিং</span>{% endif %}
+                {% if n.is_featured %}<span class="badge featured">ফিচার্ড</span>{% endif %}
+              </div>
+            </td>
+            <td>{{ n.cat_name }}</td>
+            <td>{{ bn_date(n.publish_date) }}</td>
+            <td><span class="badge {{ n.status }}">{{ 'প্রকাশিত' if n.status=='published' else 'খসড়া' }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+new Chart(document.getElementById('trendChart'),{
+  type:'bar',
+  data:{labels:{{ days|tojson }},datasets:[{label:'প্রকাশিত',data:{{ counts|tojson }},backgroundColor:'#d11a2a',borderRadius:6,maxBarThickness:36}]},
+  options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{precision:0}}}}
+});
+new Chart(document.getElementById('catChart'),{
+  type:'doughnut',
+  data:{labels:{{ cat_rows|map(attribute='name')|list|tojson }},
+        datasets:[{data:{{ cat_rows|map(attribute='n')|list|tojson }},
+                   backgroundColor:['#d11a2a','#0f0f10','#6b6f76','#f59e0b','#10b981','#3b82f6','#8b5cf6','#ec4899']}]},
+  options:{responsive:true,maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'right',labels:{boxWidth:12,font:{family:"Hind Siliguri"}}}}}
+});
+</script>
+{% endblock %}

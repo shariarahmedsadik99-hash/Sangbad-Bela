@@ -1,0 +1,115 @@
+{% extends 'admin/base.html' %}
+{% block content %}
+{% if ok %}<div class="alert ok">✓ {{ ok }}</div>{% endif %}
+{% if err %}<div class="alert err">⚠ {{ err }}</div>{% endif %}
+<div class="page-head">
+  <div><h2>{{ 'খবর সম্পাদনা' if n.id else 'নতুন খবর যোগ করুন' }}</h2>
+       <div class="sub">সব তথ্য পূণ করে খবর প্রকাশ করুন — প্রকাশ করলেই সাইটে দেখা যাবে।</div></div>
+  {% if n.id and n.status=='published' %}
+  <a class="btn btn-outline" href="/news/{{ n.slug }}" target="_blank">↗ লাইভ দেখুন</a>
+  {% endif %}
+</div>
+<form method="post" action="{{ '/admin/news-edit/'+n.id|string if n.id else '/admin/news-edit' }}" enctype="multipart/form-data" id="newsForm">
+  <div class="form-grid">
+    <div>
+      <div class="card"><div class="card-body">
+        <div class="form-group">
+          <label>শিরোনাম <span class="req">*</span></label>
+          <input type="text" name="title" id="title" required value="{{ n.title }}" placeholder="খবরের শিরোনাম লিখুন...">
+          <div class="hint">SEO-বান্ধব URL স্বয়ংক্রিয়ভাবে তৈরি হবে।</div>
+        </div>
+        <div class="form-group">
+          <label>সারাংশ <span class="req">*</span></label>
+          <textarea name="summary" required rows="2" maxlength="600" placeholder="১–২ বাক্যে খবরের সারাংশ...">{{ n.summary }}</textarea>
+        </div>
+        <div class="form-group">
+          <label>সম্পূর্ণ বিবরণ <span class="req">*</span></label>
+          <div class="editor-toolbar">
+            <button type="button" data-cmd="bold"><b>B</b></button>
+            <button type="button" data-cmd="italic"><i>I</i></button>
+            <button type="button" data-cmd="underline"><u>U</u></button>
+            <button type="button" data-cmd="formatBlock" data-val="H2">H2</button>
+            <button type="button" data-cmd="formatBlock" data-val="H3">H3</button>
+            <button type="button" data-cmd="formatBlock" data-val="P">¶</button>
+            <button type="button" data-cmd="insertUnorderedList">•</button>
+            <button type="button" data-cmd="insertOrderedList">1.</button>
+            <button type="button" data-cmd="formatBlock" data-val="BLOCKQUOTE">❝</button>
+            <button type="button" data-cmd="createLink">🔗</button>
+            <button type="button" data-cmd="insertImage">🖼</button>
+            <button type="button" data-cmd="removeFormat">⌫</button>
+          </div>
+          <textarea name="body" id="body" class="body-editor" required>{{ n.body }}</textarea>
+        </div>
+      </div></div>
+    </div>
+    <div>
+      <div class="card"><div class="card-head"><h3>প্রকাশনা</h3></div><div class="card-body">
+        <div class="form-group"><label>অবস্থা</label>
+          <select name="status">
+            <option value="published" {{ 'selected' if n.status=='published' }}>প্রকাশিত</option>
+            <option value="draft" {{ 'selected' if n.status=='draft' }}>খসড়া (Draft)</option>
+          </select>
+        </div>
+        <div class="form-group"><label>প্রকাশের তারিখ</label><input type="date" name="publish_date" value="{{ n.publish_date }}"></div>
+        <div class="form-group"><label>প্রকাশের সময়</label><input type="time" name="publish_time" value="{{ n.publish_time[:5] }}"></div>
+        <button class="btn btn-primary" type="submit" name="action" value="publish" style="width:100%;justify-content:center">✓ প্রকাশ করুন</button>
+        <button class="btn btn-outline" type="submit" name="action" value="draft" style="width:100%;justify-content:center;margin-top:8px">💾 খসড়া হিসেবে সংরক্ষণ</button>
+        <button class="btn btn-ghost" type="submit" name="action" value="save" style="width:100%;justify-content:center;margin-top:6px">শুধু সেভ করুন</button>
+      </div></div>
+      <div class="card"><div class="card-head"><h3>বিভাগ</h3></div><div class="card-body">
+        <div class="form-group"><select name="category_id" required>
+          {% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if n.category_id==c.id }}>{{ c.name }}</option>{% endfor %}
+        </select><div class="hint">বিভাগ অনুযায়ী হোমপেজে স্বয়ংক্রিয়ভাবে দেখাবে।</div></div>
+      </div></div>
+      <div class="card"><div class="card-head"><h3>ফিচার্ড ছবি</h3></div><div class="card-body">
+        <div class="form-group">
+          <input type="file" name="image" id="image" accept="image/jpeg,image/png,image/webp" onchange="previewImage(this)">
+          <div class="hint">JPG, PNG বা WebP · স্বয়ংক্রিয়ভাবে অপ্টিমাইজ হবে।</div>
+        </div>
+        <div class="image-preview {{ 'show' if n.image }}" id="preview">
+          <img id="previewImg" src="{{ upload_url(n.image) if n.image else '' }}" alt="">
+        </div>
+        {% if n.image %}<div class="hint" style="margin-top:8px">বর্তমান: <code>{{ n.image }}</code></div>{% endif %}
+      </div></div>
+      <div class="card"><div class="card-head"><h3>অন্যান্য</h3></div><div class="card-body">
+        <div class="form-group"><label>লেখক (ঐচ্ছিক)</label><input type="text" name="author" value="{{ n.author }}" placeholder="প্রতিবেদকের নাম"></div>
+        <div class="form-group"><label class="checkbox-row {{ 'active' if n.is_breaking }}">
+          <input type="checkbox" name="is_breaking" {{ 'checked' if n.is_breaking }} onclick="this.parentNode.classList.toggle('active',this.checked)">
+          <span>🔴 ব্রেকিং নিউজ</span></label></div>
+        <div class="form-group" style="margin-bottom:0"><label class="checkbox-row {{ 'active' if n.is_featured }}">
+          <input type="checkbox" name="is_featured" {{ 'checked' if n.is_featured }} onclick="this.parentNode.classList.toggle('active',this.checked)">
+          <span>⭐ ফিচার্ড নিউজ (হোমপেজের শীর্ষে)</span></label></div>
+      </div></div>
+    </div>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  var ta = document.getElementById('body');
+  var ed = document.createElement('div');
+  ed.contentEditable = true; ed.className='body-editor';
+  ed.style.minHeight='300px'; ed.style.border='1px solid var(--line)';
+  ed.style.borderRadius='0 0 8px 8px'; ed.style.padding='12px'; ed.style.background='#fff';
+  ed.innerHTML = ta.value; ta.style.display='none'; ta.parentNode.insertBefore(ed, ta.nextSibling);
+  function sync(){ ta.value = ed.innerHTML; }
+  ed.addEventListener('input', sync);
+  document.getElementById('newsForm').addEventListener('submit', sync);
+  document.querySelectorAll('.editor-toolbar button').forEach(function(b){
+    b.addEventListener('mousedown', function(e){ e.preventDefault(); });
+    b.addEventListener('click', function(e){
+      e.preventDefault(); var cmd=b.dataset.cmd, val=b.dataset.val||null;
+      if(cmd==='createLink'){var u=prompt('লিংক URL দিন:','https://'); if(u) document.execCommand('createLink',false,u);}
+      else if(cmd==='insertImage'){var u=prompt('ছবি URL দিন:','https://'); if(u) document.execCommand('insertImage',false,u);}
+      else document.execCommand(cmd,false,val);
+      ed.focus(); sync();
+    });
+  });
+})();
+function previewImage(input){
+  var p=document.getElementById('preview'), img=document.getElementById('previewImg');
+  if(input.files && input.files[0]){var r=new FileReader(); r.onload=function(e){img.src=e.target.result; p.classList.add('show');}; r.readAsDataURL(input.files[0]);}
+}
+</script>
+{% endblock %}

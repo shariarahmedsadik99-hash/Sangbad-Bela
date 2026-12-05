@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>{{ title }} — সংবাদবেলা অ্যাডমিন</title>
+<link rel="icon" type="image/png" sizes="64x64" href="/static/images/favicon.png">
+<link rel="stylesheet" href="/static/css/admin.css">
+{% block head %}{% endblock %}
+</head>
+<body>
+<div class="admin">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="/admin/dashboard"><img src="/static/images/logo-white.png" alt="সংবাদবেলা" height="42"></a>
+    <nav>
+      <a class="{{ 'active' if page=='dashboard' }}" href="/admin/dashboard"><svg viewBox="0 0 24 24"><path d="M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z"/></svg><span>ড্যাশবোর্ড</span></a>
+      <a class="{{ 'active' if page=='news' }}" href="/admin/news"><svg viewBox="0 0 24 24"><path d="M19 4H5a2 2 0 0 0-2 2v14l4-2 4 2 4-2 4 2V6a2 2 0 0 0-2-2z"/></svg><span>সব খবর</span></a>
+      <a class="{{ 'active' if page=='add' }}" href="/admin/news-edit"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg><span>নতুন খবর</span></a>
+      <a class="{{ 'active' if page=='categories' }}" href="/admin/categories"><svg viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg><span>বিভাগ</span></a>
+      <a href="/admin/logout"><svg viewBox="0 0 24 24"><path d="M17 7l-1.4 1.4L18.2 11H8v2h10.2l-2.6 2.6L17 17l5-5zM4 5h8V3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8v-2H4z"/></svg><span>লগআউট</span></a>
+    </nav>
+    <div class="foot">লগইন: {{ session.admin_email }}<br>© {{ datetime.now().year }} সংবাদবেলা</div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <button class="menu-btn" onclick="document.getElementById('sidebar').classList.toggle('open')" aria-label="মেনু">☰</button>
+      <h1>{{ title }}</h1>
+      <a class="site" href="/" target="_blank">↗ ওয়েবসাইট দেখুন</a>
+      <div class="user">
+        <span class="avatar">{{ session.admin_name[0] }}</span>
+        <span>{{ session.admin_name }}</span>
+      </div>
+    </header>
+    <main class="content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+<script>
+document.addEventListener('click', function(e){
+  var sb = document.getElementById('sidebar');
+  var btn = document.querySelector('.menu-btn');
+  if (sb && sb.classList.contains('open') && !sb.contains(e.target) && e.target !== btn) sb.classList.remove('open');
+});
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
