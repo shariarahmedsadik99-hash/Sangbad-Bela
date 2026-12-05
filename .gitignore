@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Database (auto-created on first run)
+*.db
+sangbad_bela.db
+
+# Logs
+*.log
+server.log
+
+# Uploaded media (kept locally, ignored in repo)
+static/uploads/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
