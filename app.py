@@ -1,15 +1,18 @@
 """
-সংবাদবেলা (Sangbad Bela) — Flask + SQLite preview mirror.
+সংবাদবেলা (Sangbad Bela) — Flask + SQLite/Turso (libSQL).
 
-This is a faithful, runnable mirror of the PHP/MySQL production code in
-../download/sangbad-bela/php/. It exists so the design and full feature
-set can be verified in this sandbox (no PHP/MySQL here). On real hosting
-you deploy the PHP version; behaviour matches.
+Database backend is selected by environment variables:
+  - TURSO_DATABASE_URL + TURSO_AUTH_TOKEN  → Turso cloud (libSQL)
+  - (neither set)                          → local SQLite file
+
+For Turso, an embedded replica is used by default: a local file mirrors the
+remote database so reads are sub-millisecond and writes sync to the cloud.
+Set TURSO_LOCAL_REPLICA to choose the replica path (default: sangbad_bela.db).
 
 Run:  python app.py     →  http://127.0.0.1:5000/
 Admin login: shariarahmedsadik99@gmail.com / admin123  (preview only)
 """
-import os, re, html, sqlite3, hashlib, secrets, json, unicodedata
+import os, re, html, hashlib, secrets, json, unicodedata, sqlite3
 from datetime import datetime, date, time as dtime
 from functools import wraps
 from flask import (Flask, request, redirect, url_for, session, g,
@@ -19,14 +22,23 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 PHP_ASSETS = os.path.join(BASE, '..', 'download', 'sangbad-bela', 'php', 'assets')
 DB_PATH = os.path.join(BASE, 'sangbad_bela.db')
 
+# ---------------------------------------------------------------- Turso config
+TURSO_URL = os.environ.get('TURSO_DATABASE_URL', '').strip()   # libsql://<db>-<org>.turso.io
+TURSO_TOKEN = os.environ.get('TURSO_AUTH_TOKEN', '').strip()   # eyJ...
+TURSO_LOCAL_REPLICA = os.environ.get('TURSO_LOCAL_REPLICA', '').strip()  # path or empty
+USE_TURSO = bool(TURSO_URL)
+
+if USE_TURSO:
+    import libsql
+
 app = Flask(__name__, template_folder='templates', static_folder='static')
-app.secret_key = secrets.token_hex(32)
+app.secret_key = os.environ.get('FLASK_SECRET_KEY') or secrets.token_hex(32)
 app.config['MAX_CONTENT_LENGTH'] = 8 * 1024 * 1024
 
 SITE = dict(
     name='সংবাদবেলা', name_en='Sangbad Bela',
     tagline='বিশ্বস্ত খবরের ঠিকানা',
-    url='http://127.0.0.1:5000',
+    url=os.environ.get('SITE_URL', 'http://127.0.0.1:5000'),
     email='info@sangbadbela.example.com',
     phone='+880 0000-000000',
     address='ঢাকা, বাংলাদেশ',
@@ -35,12 +47,125 @@ SITE = dict(
 ADMIN_EMAIL = 'shariarahmedsadik99@gmail.com'
 ADMIN_PASS  = 'admin123'  # preview-only; real deployment uses password_hash()
 
-# ---------------------------------------------------------------- DB
+# ---------------------------------------------------------------- Turso compat
+class _Row(dict):
+    """sqlite3.Row-compatible row: supports row['col'] and row[int]."""
+    __slots__ = ('_cols', '_vals')
+    def __init__(self, columns, values):
+        super().__init__()
+        self._cols = list(columns) if columns else []
+        self._vals = tuple(values) if values is not None else ()
+        for c, v in zip(self._cols, self._vals):
+            super().__setitem__(c, v)
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._vals[key]
+        return super().__getitem__(key)
+    def keys(self):
+        return self._cols
+    def get(self, key, default=None):
+        try:
+            return self[key]
+        except (KeyError, IndexError):
+            return default
+
+class _TursoCursor:
+    """Wraps a libsql cursor so fetchone/fetchall return _Row objects."""
+    def __init__(self, cur):
+        self._cur = cur
+        self._cols = None
+    def _cols_of(self):
+        if self._cols is None:
+            desc = getattr(self._cur, 'description', None) or []
+            self._cols = [d[0] for d in desc]
+        return self._cols
+    def fetchone(self):
+        row = self._cur.fetchone()
+        if row is None:
+            return None
+        return _Row(self._cols_of(), row)
+    def fetchall(self):
+        rows = self._cur.fetchall()
+        cols = self._cols_of()
+        return [_Row(cols, r) for r in rows]
+    def fetchmany(self, size=1):
+        rows = self._cur.fetchmany(size)
+        cols = self._cols_of()
+        return [_Row(cols, r) for r in rows]
+    @property
+    def lastrowid(self):
+        return getattr(self._cur, 'lastrowid', None)
+    @property
+    def rowcount(self):
+        return getattr(self._cur, 'rowcount', -1)
+    @property
+    def description(self):
+        return getattr(self._cur, 'description', None)
+    def close(self):
+        pass
+
+class _TursoConn:
+    """Adapts a libsql connection to the sqlite3-style interface used here."""
+    def __init__(self, conn):
+        self._conn = conn
+        self.row_factory = None  # accepted, ignored — _Row handles it
+    def execute(self, sql, params=()):
+        cur = self._conn.execute(sql, params if isinstance(params, (list, tuple)) else [params])
+        return _TursoCursor(cur)
+    def executemany(self, sql, seq):
+        self._conn.executemany(sql, [list(p) for p in seq])
+    def executescript(self, sql):
+        # libsql cursor.executescript may exist; fall back to splitting on ';'
+        try:
+            cur = self._conn.cursor()
+            cur.executescript(sql)
+        except Exception:
+            clean = re.sub(r'--[^\n]*', '', sql)
+            for stmt in clean.split(';'):
+                stmt = stmt.strip()
+                if stmt:
+                    self._conn.execute(stmt)
+            self._conn.commit()
+    def commit(self):
+        self._conn.commit()
+    def rollback(self):
+        try:
+            self._conn.rollback()
+        except Exception:
+            pass
+    def close(self):
+        try:
+            self._conn.close()
+        except Exception:
+            pass
+    def sync(self):
+        if hasattr(self._conn, 'sync'):
+            self._conn.sync()
+
+# ---------------------------------------------------------------- DB connection
+def _connect():
+    """Create a DB connection — Turso (embedded replica) or local SQLite."""
+    if USE_TURSO:
+        local_path = TURSO_LOCAL_REPLICA or DB_PATH
+        conn = libsql.connect(
+            local_path,
+            sync_url=TURSO_URL,
+            auth_token=TURSO_TOKEN,
+        )
+        try:
+            conn.sync()
+        except Exception:
+            pass  # first run: remote may be empty
+        return _TursoConn(conn)
+    else:
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA foreign_keys=ON')
+        return conn
+
 def get_db():
     if 'db' not in g:
-        g.db = sqlite3.connect(DB_PATH)
-        g.db.row_factory = sqlite3.Row
-        g.db.execute('PRAGMA foreign_keys=ON')
+        g.db = _connect()
     return g.db
 
 @app.teardown_appcontext
@@ -48,36 +173,38 @@ def close_db(exc):
     db = g.pop('db', None)
     if db: db.close()
 
+SCHEMA_SQL = '''
+DROP TABLE IF EXISTS news;
+DROP TABLE IF EXISTS categories;
+DROP TABLE IF EXISTS admins;
+CREATE TABLE categories(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL, slug TEXT UNIQUE NOT NULL,
+    sort_order INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE admins(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL, email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE news(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL, slug TEXT UNIQUE NOT NULL,
+    summary TEXT NOT NULL DEFAULT '', body TEXT NOT NULL,
+    category_id INTEGER NOT NULL,
+    image TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
+    is_breaking INTEGER NOT NULL DEFAULT 0,
+    is_featured INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'draft',
+    views INTEGER NOT NULL DEFAULT 0,
+    publish_date TEXT NOT NULL, publish_time TEXT NOT NULL DEFAULT '00:00',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(category_id) REFERENCES categories(id));
+'''
+
 def init_db(seed=True):
-    db = sqlite3.connect(DB_PATH)
-    db.row_factory = sqlite3.Row
-    db.executescript('''
-    DROP TABLE IF EXISTS news;
-    DROP TABLE IF EXISTS categories;
-    DROP TABLE IF EXISTS admins;
-    CREATE TABLE categories(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL, slug TEXT UNIQUE NOT NULL,
-        sort_order INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE admins(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL, email TEXT UNIQUE NOT NULL,
-        password_hash TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE news(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        title TEXT NOT NULL, slug TEXT UNIQUE NOT NULL,
-        summary TEXT NOT NULL DEFAULT '', body TEXT NOT NULL,
-        category_id INTEGER NOT NULL,
-        image TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
-        is_breaking INTEGER NOT NULL DEFAULT 0,
-        is_featured INTEGER NOT NULL DEFAULT 0,
-        status TEXT NOT NULL DEFAULT 'draft',
-        views INTEGER NOT NULL DEFAULT 0,
-        publish_date TEXT NOT NULL, publish_time TEXT NOT NULL DEFAULT '00:00',
-        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY(category_id) REFERENCES categories(id));
-    ''')
+    db = _connect()
+    db.executescript(SCHEMA_SQL)
+    db.commit()
     cats = [
         ('প্রচ্ছদ','prochchhad',1), ('সর্বশেষ','sorboshesh',2),
         ('জাতীয়','jatiyo',3), ('রাজনীতি','rajnoitik',4),
@@ -91,9 +218,103 @@ def init_db(seed=True):
     ph = hashlib.sha256(ADMIN_PASS.encode()).hexdigest()
     db.execute('INSERT INTO admins(name,email,password_hash) VALUES(?,?,?)',
                ('Shariar Ahmed Sadik', ADMIN_EMAIL, ph))
+    db.commit()
     if seed:
-        seed_news(db)
-    db.commit(); db.close()
+        _seed_news(db)
+        db.commit()  # commit seeded news rows
+    # Push local replica state to Turso remote
+    if USE_TURSO and hasattr(db, 'sync'):
+        db.sync()
+    db.close()
+
+def _seed_news(db):
+    """Inline sample seeder — same data as seed.py, works for both backends."""
+    import datetime as _dt
+    SAMPLE = [
+      ('rajnoitik',
+       'জাতীয় সংসদে বাজেট উপস্থাপন: স্বাস্থ্য ও শিক্ষায় বরাদ্দ বৃদ্ধি',
+       'চলতি অর্থবছরের বাজেটে স্বাস্থ্য ও শিক্ষা খাতে বরাদ্দ উল্লেখযোগ্যভাবে বৃদ্ধি করা হয়েছে।',
+       '<p>জাতীয় সংসদে আজ চলতি অর্থবছরের জাতীয় বাজেট উপস্থাপন করা হয়েছে। বাজেটে স্বাস্থ্য ও শিক্ষা খাতে গত বছরের তুলনায় বরাদ্দ বৃদ্ধি করা হয়েছে।</p><h2>মূল বৈশিষ্ট্য</h2><p>অর্থমন্ত্রী তাঁর বাজেট বক্তৃতায় বলেন, এবারের বাজেটের মূল লক্ষ্য হলো কর্মসংস্থান সৃষ্টি এবং মানুষের জীবনমান উন্নয়ন।</p><blockquote>আমরা চাই প্রতিটি নাগরিক সাশ্রয়ী মূল্যে মানসম্মত স্বাস্থ্যসেবা পাক।</blockquote>',
+       1, 1, 1250, 0, '10:30', 'রাজনৈতিক প্রতিবেদক'),
+      ('jatiyo',
+       'দেশে বিদ্যুৎ উৎপাদনে নতুন মাইলফলক: ২৫ হাজার মেগাওয়াট ছুঁইছুই',
+       'নবায়নযোগ্য জ্বালানি ও কয়লাভিত্তিক বিদ্যুৎকেন্দ্রের সম্প্রসারণে দেশের বিদ্যুৎ উৎপাদন সক্ষমতা ছুঁইছুই ২৫ হাজার মেগাওয়াট।',
+       '<p>বিদ্যুৎ, জ্বালানি ও খনিজ সম্পদ বিভাগের সর্বশেষ প্রতিবেদন অনুযায়ী, দেশের মোট বিদ্যুৎ উৎপাদন সক্ষমতা ২৫ হাজার মেগাওয়াটের কাছাকাছি পৌঁছেছে।</p><h2>উৎপাদন কাঠামো</h2><ul><li>গ্যাসভিত্তিক: ৫২%</li><li>কয়লাভিত্তিক: ২১%</li><li>নবায়নযোগ্য: ৪%</li></ul>',
+       1, 0, 890, 0, '09:15', 'জাতীয় প্রতিবেদক'),
+      ('kheladhula',
+       'ক্রিকেটে সিরিজ জয়: টাইগারদের দারুণ জয়ে দেশজুড়ে উৎসব',
+       'তৃতীয় ও শেষ ওয়ানডেতে বড় ব্যবধানে জয়ী হয়ে সিরিজ নিজেদের করে নিল বাংলাদেশ।',
+       '<p>শেষ ওয়ানডেতে দুর্দান্ত ব্যাটিং ও বোলিংয়ের সংমিশ্রণে সিরিজ জয় নিশ্চিত করল বাংলাদেশ দল।</p><blockquote>এই জয় আমাদের আগামী বিশ্বকাপের প্রস্তুতিতে বড় ভূমিকা রাখবে।</blockquote>',
+       1, 1, 2100, 1, '18:45', 'ক্রীড়া প্রতিবেদক'),
+      ('antorjatrik',
+       'আন্তর্জাতিক জলবায়ু সম্মেলনে নতুন অঙ্গীকার: কার্বন নিঃসরণ কমাতে ঐকমত্য',
+       'উন্নত ও উন্নয়নশীল দেশগুলোর মধ্যে নতুন চুক্তিতে স্বাক্ষর হলো যা ২০৩৫ সালের মধ্যে কার্বন নিঃসরণ অর্ধেকে নামিয়ে আনার লক্ষ্য নির্ধারণ করেছে।',
+       '<p>বিশ্বের প্রায় ১৯০টি দেশের অংশগ্রহণে অনুষ্ঠিত আন্তর্জাতিক জলবায়ু পরিবর্তন সম্মেলনে নতুন এক চুক্তিতে স্বাক্ষর হয়েছে।</p><h2>মূল সিদ্ধান্ত</h2><ul><li>নবায়নযোগ্য জ্বালানিতে বিনিয়োগ ত্বরান্বিত করা</li><li>জীবাশ্ম জ্বালানি ভর্তুকি ধাপে ধাপে বাতিল</li></ul>',
+       0, 0, 540, 1, '14:00', 'আন্তর্জাতিক ডেস্ক'),
+      ('orthoniti',
+       'রপ্তানি আয়ে রেকর্ড: বৈদেশিক মুদ্রার রিজার্ভে ইতিবাচক প্রভাব',
+       'চলতি প্রান্তিকে রপ্তানি আয় বেড়েছে ১২ শতাংশ, যা বৈদেশিক মুদ্রার রিজার্ভে ইতিবাচক প্রভাব ফেলেছে।',
+       '<p>রপ্তানি উন্নয়ন ব্যুরোর সর্বশেষ প্রতিবেদনে দেখা গেছে, চলতি প্রান্তিকে মোট রপ্তানি আয় দাঁড়িয়েছে ৪৫ বিলিয়ন ডলারে।</p><h2>খাতভিত্তিক অবস্থা</h2><ul><li>তৈরি পোশাক: ৬৫%</li><li>চামড়াজাত: ৮%</li></ul>',
+       0, 0, 670, 2, '11:20', 'অর্থনীতি ডেস্ক'),
+      ('binodon',
+       'চলচ্চিত্র উৎসবে দেশীয় ছবির জয়: শ্রেষ্ঠ চলচ্চিত্রের পুরস্কার',
+       'আন্তর্জাতিক চলচ্চিত্র উৎসবে বাংলাদেশের একটি ছবি শ্রেষ্ঠ চলচ্চিত্রের পুরস্কার অর্জন করেছে।',
+       '<p>আন্তর্জাতিক চলচ্চিত্র উৎসবে বাংলাদেশের একটি ছবি শ্রেষ্ঠ চলচ্চিত্রের পুরস্কার অর্জন করেছে।</p><h2>পুরস্কারের তালিকা</h2><ul><li>শ্রেষ্ঠ চলচ্চিত্র</li><li>শ্রেষ্ঠ পরিচালক</li></ul>',
+       0, 1, 3400, 2, '20:10', 'বিনোদন প্রতিবেদক'),
+      ('projukti',
+       'প্রযুক্তিতে নতুন অগ্রগতি: দেশীয় এআই মডেলের সফল পরীক্ষা',
+       'স্থানীয় গবেষকরা বাংলা ভাষায় কাজ করতে সক্ষম একটি এআই মডেলের সফল পরীক্ষা সম্পন্ন করেছেন।',
+       '<p>স্থানীয় প্রযুক্তি প্রতিষ্ঠানের গবেষকরা বাংলা ভাষায় কাজ করতে সক্ষম একটি এআই মডেলের সফল পরীক্ষা সম্পন্ন করেছেন।</p><h2>প্রযুক্তিগত বৈশিষ্ট্য</h2><ul><li>বাংলা ভাষা বোঝাপড়ার নির্ভুলতা ৯৪%</li><li>প্রতিক্রিয়া সময় ০.৩ সেকেন্ড</li></ul>',
+       0, 0, 980, 3, '16:30', 'প্রযুক্তি ডেস্ক'),
+      ('shikkha',
+       'এইচএসসি ফল প্রকাশ: পাশের হার বেড়েছে, জিপিএ-৫ কমেছে',
+       'চলতি বছরের এইচএসসি পরীক্ষার ফল প্রকাশ করা হয়েছে।',
+       '<p>শিক্ষা বোর্ড থেকে চলতি বছরের এইচএসসি পরীক্ষার ফল প্রকাশ করা হয়েছে। সারাদেশে গড় পাশের হার বেড়ে দাঁড়িয়েছে ৭৮ শতাংশ।</p><h2>পরিসংখ্যান</h2><ul><li>অংশগ্রহণকারী: ১৩.৬ লক্ষ</li><li>পাশকৃত: ১০.৬ লক্ষ</li></ul>',
+       0, 0, 420, 3, '12:00', 'শিক্ষা প্রতিবেদক'),
+      ('saradesh',
+       'নদী ভাঙনে উদ্বাস্তু হলো শতাধিক পরিবার, ত্রাণ বিতরণ শুরু',
+       'উপজেলার দুই ইউনিয়নে নদী ভাঙনে শতাধিক পরিবার গৃহহীন হয়ে পড়েছে।',
+       '<p>শহরের এক উপজেলার দুই ইউনিয়নে টানা বন্যার পর নদী ভাঙন শুরু হয়েছে।</p><h2>প্রশাসনের পদক্ষেপ</h2><ul><li>আশ্রয়কেন্দ্র খোলা হয়েছে</li><li>শুকনো খাবার ও পানীয় জল বিতরণ</li></ul>',
+       1, 0, 310, 4, '08:45', 'সারাদেশ প্রতিবেদক'),
+      ('oporadh',
+       'পুলিশের অভিযানে চোরাচালানের বড় চক্র ধরা, পাঁচ গাড়ি জব্দ',
+       'রাতের অন্ধকারে চোরাচালানের চেষ্টায় পাঁচটি গাড়ি জব্দ করেছে পুলিশ।',
+       '<p>রাতের অন্ধকারে চোরাচালানের চেষ্টায় পাঁচটি গাড়ি জব্দ করেছে পুলিশ।</p><h2>জব্দকৃত পণ্য</h2><ul><li>বিদেশি মদ: ৪০০ বোতল</li><li>ইলেকট্রনিক্স: আনুমানিক ৫০ লক্ষ টাকা</li></ul>',
+       0, 0, 230, 4, '22:15', 'অপরাধ প্রতিবেদক'),
+      ('lifestyle',
+       'শীতে ত্বকের যত্ন: ঘরোয়া উপায়ে রুক্ষতা দূর করার ৭ টিপস',
+       'শীতকালে ত্বকের রুক্ষতা দূর করতে কিছু সহজ ঘরোয়া উপায় অনুসরণ করা যেতে পারে।',
+       '<p>শীতকালে আর্দ্রতা কমে যাওয়ায় ত্বকের রুক্ষতা ও ফেটে যাওয়া একটি সাধারণ সমস্যা।</p><h2>কার্যকর টিপস</h2><ol><li>প্রতিদিন অন্তত ৮ গ্লাস পানি পান</li><li>ময়েশ্চারাইজার নিয়মিত ব্যবহার</li><li>গ্লিসারিন ও লেবুর রস মেশানো মিশ্রণ</li></ol>',
+       0, 0, 560, 5, '10:00', 'লাইফস্টাইল ডেস্ক'),
+      ('rajnoitik',
+       'বিরোধী দলের নতুন কর্মসূচি: পরবর্তী মাসে জনসভার ঘোষণা',
+       'বিরোধী দল আগামী মাসে সারাদেশে কয়েকটি জনসভার ঘোষণা দিয়েছে।',
+       '<p>বিরোধী দল আগামী মাসে সারাদেশে কয়েকটি জনসভার ঘোষণা দিয়েছে।</p><h2>ঘোষিত স্থান</h2><ul><li>রাজধানীর কেন্দ্রীয় ময়দান</li><li>বিভাগীয় শহর তিনটি</li></ul>',
+       0, 0, 410, 5, '15:30', 'রাজনৈতিক ডেস্ক'),
+      ('kheladhula',
+       'ফুটবলে যুব দলের সাফল্য: আন্তর্জাতিক টুর্নামেন্টে সেমিফাইনালে',
+       'অনূর্ধ্ব-১৯ ফুটবল দল আন্তর্জাতিক টুর্নামেন্টে সেমিফাইনালে উঠেছে।',
+       '<p>অনূর্ধ্ব-১৯ ফুটবল দল চলমান আন্তর্জাতিক টুর্নামেন্টে সেমিফাইনালে উঠেছে।</p><h2>ম্যাচের গোল</h2><ul><li>প্রথম গোল: ৩৪ মিনিটে</li><li>দ্বিতীয় গোল: ৬৭ মিনিটে</li></ul>',
+       0, 0, 720, 6, '19:20', 'ক্রীড়া ডেস্ক'),
+    ]
+    today = _dt.date.today()
+    for slug, title, summary, body, brk, feat, views, days_ago, t, author in SAMPLE:
+        cat = db.execute('SELECT id FROM categories WHERE slug=?', (slug,)).fetchone()
+        if not cat: continue
+        cid = cat['id']
+        s = unicodedata.normalize('NFC', title.strip())
+        s = re.sub(r'[^\u0980-\u09FF\w\s-]', '', s, flags=re.UNICODE)
+        slug_s = re.sub(r'[\s-]+', '-', s).strip('-').lower() or 'news'
+        i = 1; base = slug_s
+        while db.execute('SELECT id FROM news WHERE slug=?', (slug_s,)).fetchone():
+            i += 1; slug_s = f'{base}-{i}'
+        pdate = (today - _dt.timedelta(days=days_ago)).isoformat()
+        db.execute(
+            '''INSERT INTO news(title,slug,summary,body,category_id,image,author,
+               is_breaking,is_featured,status,views,publish_date,publish_time)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+            (title, slug_s, summary, body, cid, '', author, brk, feat,
+             'published', views, pdate, t+':00'))
 
 # ---------------------------------------------------------------- helpers
 def e(s): return html.escape(str(s) if s is not None else '', quote=True)
@@ -447,6 +668,9 @@ def admin_news_edit(nid=0):
                 nid=cur.lastrowid
                 ok='খবর প্রকাশিত হয়েছে!' if status=='published' else 'খসড়া হিসেবে সংরক্ষিত হয়েছে।'
             db.commit()
+            if USE_TURSO and hasattr(db,'sync'):
+                try: db.sync()
+                except Exception: pass
             n=dict(db.execute('SELECT * FROM news WHERE id=?',(nid,)).fetchone())
     return render_template('admin/news_edit.html', page=('news' if nid else 'add'),
                            title=('খবর সম্পাদনা' if nid else 'নতুন খবর যোগ করুন'),
@@ -460,6 +684,9 @@ def admin_news_delete(nid):
     if img and img['image'] and os.path.exists(os.path.join(BASE,'static','uploads',img['image'])):
         os.remove(os.path.join(BASE,'static','uploads',img['image']))
     db.execute('DELETE FROM news WHERE id=?',(nid,)); db.commit()
+    if USE_TURSO and hasattr(db,'sync'):
+        try: db.sync()
+        except Exception: pass
     return redirect('/admin/news')
 
 @app.route('/admin/news-toggle/<int:nid>', methods=['POST'])
@@ -468,6 +695,9 @@ def admin_news_toggle(nid):
     db=get_db()
     db.execute("UPDATE news SET status=CASE WHEN status='published' THEN 'draft' ELSE 'published' END WHERE id=?",(nid,))
     db.commit()
+    if USE_TURSO and hasattr(db,'sync'):
+        try: db.sync()
+        except Exception: pass
     return redirect('/admin/news')
 
 @app.route('/admin/categories', methods=['GET','POST'])
@@ -497,6 +727,9 @@ def admin_categories():
             if cnt: err='এই বিভাগে খবর থাকায় মুছা যাচ্ছে না।'
             else:
                 db.execute('DELETE FROM categories WHERE id=?',(cid,)); db.commit(); ok='বিভাগ মুছে ফেলা হয়েছে।'
+        if USE_TURSO and hasattr(db,'sync'):
+            try: db.sync()
+            except Exception: pass
     cats=categories_all()
     counts={c['id']:db.execute('SELECT COUNT(*) FROM news WHERE category_id=?',(c['id'],)).fetchone()[0] for c in cats}
     return render_template('admin/categories.html', page='categories', title='বিভাগ ব্যবস্থাপনা',
@@ -515,6 +748,17 @@ def nf(e):
     return render_template('404.html', title='খবর পাওয়া যায়নি — '+SITE['name']), 404
 
 if __name__=='__main__':
-    if not os.path.exists(DB_PATH):
-        init_db(seed=True)
-    app.run(host='127.0.0.1', port=5000, debug=False)
+    if USE_TURSO:
+        # For Turso: check if tables exist, init if not
+        db = _connect()
+        try:
+            db.execute('SELECT COUNT(*) FROM categories').fetchone()
+        except Exception:
+            db.close()
+            init_db(seed=True)
+        else:
+            db.close()
+    else:
+        if not os.path.exists(DB_PATH):
+            init_db(seed=True)
+    app.run(host='127.0.0.1', port=int(os.environ.get('PORT', 5000)), debug=False)
