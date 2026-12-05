@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f3f4f6"/>
+      <stop offset="1" stop-color="#e5e7eb"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <g transform="translate(400,230)" text-anchor="middle"
+     font-family="'Hind Siliguri','Noto Sans Bengali',sans-serif">
+    <circle r="64" fill="#d11a2a" opacity="0.9"/>
+    <text y="22" font-size="58" fill="#fff" font-weight="700">বেলা</text>
+    <text y="120" font-size="42" fill="#9ca3af" font-weight="600">সংবাদবেলা</text>
+    <text y="170" font-size="20" fill="#9ca3af">ছবি উপলব্ধ নেই</text>
+  </g>
+</svg>
