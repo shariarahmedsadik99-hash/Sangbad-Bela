@@ -1,0 +1,15 @@
+[project]
+name = "sangbad-bela"
+version = "1.0.0"
+description = "সংবাদবেলা — Bangladeshi online news portal (Flask + Turso)"
+requires-python = ">=3.12"
+dependencies = [
+    "flask>=3.0",
+    "libsql>=0.1",
+]
+
+[tool.vercel]
+# Vercel Flask framework preset auto-detects app.py at project root
+# and creates a serverless function that handles all routes.
+# No api/ directory or vercel.json builds config needed.
+framework = "flask"
