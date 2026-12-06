@@ -5,9 +5,11 @@ Database backend is selected by environment variables:
   - TURSO_DATABASE_URL + TURSO_AUTH_TOKEN  → Turso cloud (libSQL)
   - (neither set)                          → local SQLite file
 
-For Turso, an embedded replica is used by default: a local file mirrors the
-remote database so reads are sub-millisecond and writes sync to the cloud.
-Set TURSO_LOCAL_REPLICA to choose the replica path (default: sangbad_bela.db).
+For Turso:
+  - On Vercel/serverless (VERCEL=1 or TURSO_REMOTE_ONLY=1): remote-only
+    (all queries over network — no local file, since filesystem is ephemeral)
+  - Otherwise: embedded replica (local file mirrors remote, reads are
+    sub-millisecond, writes sync to cloud)
 
 Run:  python app.py     →  http://127.0.0.1:5000/
 Admin login: shariarahmedsadik99@gmail.com / admin123  (preview only)
@@ -143,20 +145,39 @@ class _TursoConn:
             self._conn.sync()
 
 # ---------------------------------------------------------------- DB connection
+def _remote_only():
+    """True when running on a serverless platform (Vercel/Netlify/Lambda)
+    where the filesystem is ephemeral and a local replica file can't persist."""
+    return (
+        os.environ.get('TURSO_REMOTE_ONLY', '').strip().lower() in ('1', 'true', 'yes')
+        or os.environ.get('VERCEL') == '1'
+    )
+
 def _connect():
-    """Create a DB connection — Turso (embedded replica) or local SQLite."""
+    """Create a DB connection — Turso (remote-only or embedded replica) or local SQLite.
+
+    - Vercel / serverless: remote-only (all queries over network to Turso cloud)
+    - Local / VPS with TURSO_*: embedded replica (local file + sync to cloud)
+    - No TURSO_* vars: local SQLite file
+    """
     if USE_TURSO:
-        local_path = TURSO_LOCAL_REPLICA or DB_PATH
-        conn = libsql.connect(
-            local_path,
-            sync_url=TURSO_URL,
-            auth_token=TURSO_TOKEN,
-        )
-        try:
-            conn.sync()
-        except Exception:
-            pass  # first run: remote may be empty
-        return _TursoConn(conn)
+        if _remote_only():
+            # Serverless: no local file, every query hits Turso remote directly
+            conn = libsql.connect(TURSO_URL, auth_token=TURSO_TOKEN)
+            return _TursoConn(conn)
+        else:
+            # Embedded replica: local reads (fast) + writes sync to Turso
+            local_path = TURSO_LOCAL_REPLICA or DB_PATH
+            conn = libsql.connect(
+                local_path,
+                sync_url=TURSO_URL,
+                auth_token=TURSO_TOKEN,
+            )
+            try:
+                conn.sync()
+            except Exception:
+                pass  # first run: remote may be empty
+            return _TursoConn(conn)
     else:
         conn = sqlite3.connect(DB_PATH)
         conn.row_factory = sqlite3.Row
